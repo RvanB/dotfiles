@@ -230,16 +230,7 @@ function p() {
   export PROFILE="$profile_name"
 }
 
-if command -v emacs >/dev/null 2>&1; then
-    export EDITOR="emacsclient -n"
-elif command -v vim >/dev/null 2>&1; then
-    export EDITOR="vim"
-elif command -v nvim >/dev/null 2>&1; then
-    export EDITOR="nvim"
-elif command -v vi >/dev/null 2>&1; then
-    export EDITOR="vi"
-fi
-
+export EDITOR=vim
 command -v tmux >/dev/null 2>&1 && alias tmux="TERM=xterm-256color tmux"
 
 # Keep Codex output in vterm's scrollback when started from a vterm shell.
