@@ -275,8 +275,9 @@ padding; see `rvb/ui-page-chrome--metrics'."
 
 (defun rvb/ui-page-chrome--metrics (frame)
   "Return the header line's metrics on FRAME, as a plist, or nil.
-See `rvb/ui--line-metrics', which this is for the header."
-  (rvb/ui--line-metrics frame 'default rvb/ui-page-chrome-vertical-padding))
+Measure the frame font so buffer-local text zoom leaves the header unchanged."
+  (let ((face-remapping-alist nil))
+    (rvb/ui--line-metrics frame 'default rvb/ui-page-chrome-vertical-padding)))
 
 (defun rvb/ui--line-metrics (frame face pad)
   "Return metrics for a line of FACE's text padded by PAD pixels, on FRAME.
@@ -816,7 +817,8 @@ and fill; :rule, the hairline along the bottom of the band, or nil."
                                :stroke ink :stroke-width 1))))
            (when-let* ((rule (plist-get colors :rule)))
              (svg-rectangle svg 0 (1- height) width 1 :fill rule))
-           (svg-image svg :ascent (plist-get metrics :ascent)))
+           ;; The SVG already uses display pixels for layout and mouse input.
+           (svg-image svg :scale 1 :ascent (plist-get metrics :ascent)))
          rvb/ui-page-chrome--bar-images))))
 
 (defun rvb/ui-page-chrome--draw-bar (bar window)
