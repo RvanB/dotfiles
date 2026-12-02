@@ -147,8 +147,23 @@ of the window."
   (with-current-buffer (window-buffer window)
     (save-excursion
       (goto-char (point-max))
-      (vertical-motion (- 1 (window-body-height window)) window)
-      (point))))
+      (vertical-motion 0 window)
+      (let* ((last-line (point))
+             (end (point-max))
+             ;; Pixel measurement omits the empty line after a final newline.
+             (last-height (if (= last-line end)
+                              (window-default-font-height window)
+                            (cdr (window-text-pixel-size window last-line end))))
+             (room (max 0 (- (window-body-height window t) last-height))))
+        (when (> room 0)
+          (pcase-let ((`(,_ ,height ,start)
+                       (window-text-pixel-size window (cons last-line (- room))
+                                               last-line nil nil nil t)))
+            (goto-char start)
+            ;; The measurement starts on a whole screen line.
+            (when (> height room)
+              (vertical-motion 1 window))))
+        (point)))))
 
 (defun rvb/clamp-window-to-end (window)
   "Keep WINDOW from being scrolled past the end of its buffer.

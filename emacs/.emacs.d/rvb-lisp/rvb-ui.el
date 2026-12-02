@@ -716,9 +716,7 @@ MLScroll's, down to the pixel arithmetic, and the scrolling itself is
          (xstart (rvb/ui-page-chrome--scroll-to x lcr start-win))
          event end xnew)
     (unless (terminal-parameter nil 'xterm-mouse-mode)
-      (pcase-let ((`(,_ ,scroll-width ,border)
-                   (terminal-parameter nil 'mlscroll-size))
-                  (mouse-fine-grained-tracking t))
+      (let ((mouse-fine-grained-tracking t))
         (track-mouse
           (setq track-mouse 'dragging)
           (while (and (setq event (read-event))
@@ -727,9 +725,8 @@ MLScroll's, down to the pixel arithmetic, and the scrolling itself is
                   xnew (+ xstart (- (car (posn-x-y end)) xstart-abs)))
             ;; The line: either band counts, so the drag keeps up whether
             ;; the pointer is over this one or the mode line below.
-            (when (and (memq (posn-area end) '(header-line mode-line))
-                       (>= xnew 0)
-                       (<= xnew (- scroll-width border)))
+            (when (and (eq (posn-window end) start-win)
+                       (memq (posn-area end) '(header-line mode-line)))
               (rvb/ui-page-chrome--scroll-to xnew nil start-win))))))))
 
 (defvar rvb/ui-page-chrome--scroll-keymap
@@ -1033,17 +1030,21 @@ the way a scrollbar anywhere else behaves."
                            ((= idx 1) (+ x left))
                            ((= idx 2) (+ x left cur))
                            (t x)))
-               (frac (max 0 (min 1 (/ (float xpos) barwidth)))))
+               ;; The rightmost clickable pixel has index BARWIDTH - 1.
+               (frac (max 0 (min 1 (/ (float xpos) (max 1 (1- barwidth)))))))
     (with-current-buffer (window-buffer win)
-      (let* ((last-line (line-number-at-pos (rvb/window-last-start win)))
-             (target (save-excursion
-                       (goto-char (point-min))
-                       (forward-line (round (* frac (1- last-line))))
-                       (point))))
-        (unless (= target (window-start win))
+      (let* ((last-start (rvb/window-last-start win))
+             (target (if (= frac 1)
+                         last-start
+                       (save-excursion
+                         (goto-char (point-min))
+                         (forward-line
+                          (round (* frac (1- (line-number-at-pos last-start)))))
+                         (point)))))
+        (unless (and (= target (window-start win))
+                     (zerop (window-vscroll win t)))
           (set-window-start win target)
-          (set-window-vscroll win 0 t)
-          (rvb/clamp-window-to-end win))))
+          (set-window-vscroll win 0 t))))
     xpos))
 
 (defun rvb/ui-page-chrome-scroll-wheel (event)
