@@ -84,7 +84,6 @@ let g:gruvbox_italic=1
 set background=light
 " colorscheme modus-operandi
 
-" color inkpot
 
 " Italics
 set t_ZH=[3m
