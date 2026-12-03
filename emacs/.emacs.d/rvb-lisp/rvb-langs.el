@@ -70,15 +70,29 @@ server, and trying cost *scratch* -- so every startup -- loading Eglot."
   (unless (derived-mode-p 'python-base-mode 'lisp-data-mode)
     (eglot-ensure)))
 
+(defun rvb/eglot-render-nbsp (doc)
+  "Render Markdown nonbreaking-space entities in formatted Eglot DOC."
+  ;; Decode after Markdown formatting so indentation stays out of code blocks.
+  (let ((case-fold-search nil))
+    (replace-regexp-in-string
+     "&\\(?:nbsp\\|#160\\|#[xX][aA]0\\);"
+     (lambda (entity)
+       (let ((face (get-text-property 0 'face entity)))
+         (if (memq 'markdown-html-entity-face (ensure-list face))
+             (apply #'propertize " " (text-properties-at 0 entity))
+           entity)))
+     doc t t)))
+
 (use-package eglot
   :ensure t
   :custom
   (eldoc-idle-delay 0.05)
   (eglot-send-changes-idle-time 0.05)
-  :init
   :hook
   ((prog-mode . rvb/eglot-ensure-non-python)
-   (eglot-managed-mode . rvb/eglot-disable-inlay-hints)))
+   (eglot-managed-mode . rvb/eglot-disable-inlay-hints))
+  :config
+  (advice-add 'eglot--format-markup :filter-return #'rvb/eglot-render-nbsp))
 
 ;;; Go
 (use-package go-mode
