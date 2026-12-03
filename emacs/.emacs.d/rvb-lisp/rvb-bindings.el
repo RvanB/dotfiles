@@ -42,9 +42,9 @@
 
 (keymap-global-set "C-c j" 'rvb/isearch-visible-region)
 
-(keymap-global-set "C-<tab>" 'next-buffer)
-(keymap-global-set "C-<iso-lefttab>" 'previous-buffer)
-(keymap-global-set "C-S-<tab>" 'previous-buffer)
+(keymap-global-set "C-<tab>" #'tab-next)
+(keymap-global-set "C-<iso-lefttab>" #'tab-previous)
+(keymap-global-set "C-S-<tab>" #'tab-previous)
 
 (keymap-global-set "C-c a" 'org-agenda)
 

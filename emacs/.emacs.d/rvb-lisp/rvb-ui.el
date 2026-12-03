@@ -12,7 +12,8 @@
   (add-hook 'prog-mode-hook 'annotate-mode))
 
 (use-package olivetti
-  :ensure t)
+  :ensure t
+  :custom (olivetti-body-width 0.8))
 
 ;; Diminish minor modes
 (use-package diminish
@@ -199,9 +200,57 @@ When NO-SAVE is non-nil, do not persist THEME."
 
 ;; Use one fixed-pitch font everywhere.  Setting `variable-pitch' explicitly
 ;; prevents packages which inherit it from reintroducing proportional prose.
-(set-face-attribute 'default nil :family "SF Mono" :height 140)
-(set-face-attribute 'fixed-pitch nil :family "SF Mono")
+(set-face-attribute 'default nil :family "Berkeley Mono" :height 140)
+(set-face-attribute 'fixed-pitch nil :family "Berkeley Mono")
 (set-face-attribute 'variable-pitch nil :family "ITC Galliard")
+
+(setopt face-font-family-alternatives
+        (cons '("helvetica" "arial")
+              (assoc-delete-all "helvetica"
+                                (copy-sequence face-font-family-alternatives))))
+
+(defface rvb/variable-pitch-sans
+  '((t :family "Helvetica" :weight bold :slant normal))
+  "Bold proportional sans serif face for headings.")
+
+(defface rvb/ui-reader-title
+  '((t :inherit variable-pitch :height 1.1 :weight normal))
+  "Face for titles in the News and Features lists.")
+
+(defface rvb/ui-document-title
+  '((t :inherit rvb/variable-pitch-sans :height 1.2))
+  "Face for titles in opened articles and feature pages.")
+
+(defface rvb/ui-reader-meta
+  '((t :height 0.95 :slant normal))
+  "Face for the metadata beneath a title in a reader list.")
+
+(defface rvb/ui-reader-section
+  '((t :inherit rvb/variable-pitch-sans :height 0.9))
+  "Face for a reader list's section labels.")
+
+(defface rvb/ui-card-border '((t :inherit shadow))
+  "Face whose foreground is the rule drawn around a card in a reader list.")
+
+(defface rvb/ui-card-shadow '((t :inherit shadow :inverse-video t))
+  "Face filling the drop shadow under a card in a reader list.
+Only its background shows.  By default the `shadow' colour, solid;
+a theme can screen it with a `:stipple', as rvb3 does.")
+
+(defun rvb/ui-reader-section-line (label)
+  "Return LABEL styled as a section heading above a blank line."
+  (concat (propertize label 'face 'rvb/ui-reader-section) "\n\n"))
+
+(defun rvb/ui-reading-layout ()
+  "Use the global Olivetti width, soft wrapping, and dithered highlights."
+  (visual-line-mode 1)
+  (olivetti-mode 1)
+  (face-remap-add-relative 'highlight 'secondary-selection))
+
+(defun rvb/ui-reader-list-setup ()
+  "Set up proportional text and reading margins for a reader list."
+  (variable-pitch-mode 1)
+  (rvb/ui-reading-layout))
 
 ;; The two are the same point size but not the same apparent size: a
 ;; monospaced face is drawn large for its em, so prose set in Galliard
@@ -513,10 +562,13 @@ text."
                        (car string-position))))
 
 (defun rvb/ui-page-chrome-open-breadcrumb (event)
-  "Open the Dired buffer for the breadcrumb clicked in EVENT."
+  "Open the directory for the breadcrumb clicked in EVENT.
+Through `find-file', so `find-directory-functions' decides what that
+means: Dired, unless something claims the directory -- the feature
+directory opens the feature list."
   (interactive "e")
   (when-let ((directory (rvb/ui-page-chrome--event-directory event)))
-    (dired directory)))
+    (find-file directory)))
 
 (defun rvb/ui-page-chrome--breadcrumb-part (label directory)
   "Return clickable breadcrumb LABEL opening DIRECTORY in Dired."

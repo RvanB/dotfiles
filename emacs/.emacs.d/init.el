@@ -50,6 +50,8 @@ ARG is its (NAME OPTIONS REVISION)."
 (require 'rvb-movement)
 (require 'rvb-projects)
 (require 'rvb-tools)
+(require 'rvb-text-layout)
+(require 'rvb-elfeed)
 (require 'rvb-features)
 (require 'rvb-windows)
 (require 'rvb-ai)
@@ -57,3 +59,7 @@ ARG is its (NAME OPTIONS REVISION)."
 (require 'rvb-org)
 (require 'rvb-github)
 (require 'rvb-bindings)
+
+;; Org and Magit take ~1.7s to load cold, which the first feature
+;; status buffer would otherwise pay.  Load them once Emacs is idle.
+(run-with-idle-timer 2 nil (lambda () (require 'org) (require 'magit)))

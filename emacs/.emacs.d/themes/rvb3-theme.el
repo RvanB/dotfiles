@@ -80,6 +80,9 @@
                                    :distant-foreground ,paper))))
    `(secondary-selection
      ((,class (:inherit rvb3-stipple-face))))
+   ;; Cards in reader lists: an ink rule with a screened drop shadow.
+   `(rvb/ui-card-border ((,class (:foreground ,ink))))
+   `(rvb/ui-card-shadow ((,class (:inherit rvb3-stipple-face))))
    `(highlight ((,class (:inherit rvb3-selected-face))))
    `(hl-line ((,class (:background ,paper))))
    `(vertical-border ((,class (:foreground ,rule))))
@@ -336,6 +339,25 @@
    `(magit-log-author ((,class (:foreground ,soft))))
    `(magit-log-date ((,class (:foreground ,grey))))
    `(magit-tag ((,class (:foreground ,ink :box (:line-width 1 :color ,rule)))))
+
+   ;; Elfeed search uses the same ink and reversed-video states as the rest
+   ;; of the page, with its article title enlarged for the spacious list.
+   `(elfeed-search-title-face ((,class (:foreground ,ink))))
+   `(elfeed-search-unread-title-face
+     ((,class (:foreground ,ink :weight bold))))
+   `(elfeed-search-unread-count-face
+     ((,class (:foreground ,ink :weight bold))))
+   `(elfeed-search-feed-face ((,class (:foreground ,soft))))
+   `(elfeed-search-tag-face
+     ((,class (:foreground ,grey :underline t))))
+   `(elfeed-search-date-face ((,class (:foreground ,grey))))
+   `(elfeed-search-last-update-face ((,class (:foreground ,grey))))
+   `(elfeed-search-filter-face
+     ((,class (:foreground ,paper :background ,ink :weight bold))))
+   `(elfeed-search-marked-face
+     ((,class (:foreground ,paper :background ,ink :weight bold))))
+   `(elfeed-search-separator-face
+     ((,class (:foreground ,ink :weight bold :underline t :extend t))))
 
    ;; Org.  The title carries the typographic weight once per document.
    ;; Other headings stay plain, so a rule

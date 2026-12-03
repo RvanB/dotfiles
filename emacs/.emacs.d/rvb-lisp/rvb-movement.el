@@ -165,33 +165,46 @@ of the window."
               (vertical-motion 1 window))))
         (point)))))
 
-(defun rvb/clamp-window-to-end (window)
-  "Keep WINDOW from being scrolled past the end of its buffer.
+(defun rvb/scroll-bottom-start (window)
+  "Return WINDOW's bottom limit, reusing the measurement during wheel scrolling."
+  (let* ((key (list (current-buffer) (buffer-modified-tick)
+                    (point-min) (point-max) (window-body-width window t)
+                    (window-body-height window t) (window-hscroll window)))
+         (cached (window-parameter window 'rvb/scroll-bottom)))
+    ;; Layout can also change without editing text, for example by folding
+    ;; an Org section. Measure again after any intervening command.
+    (if (and (eq last-command this-command) (equal key (car cached)))
+        (cdr cached)
+      (let ((start (rvb/window-last-start window)))
+        (set-window-parameter window 'rvb/scroll-bottom (cons key start))
+        start))))
 
-Emacs lets a window scroll until only the buffer's last line is left,
-at the top, over a window of nothing.  The end of the buffer should be
-where scrolling stops: the last line at the bottom of the window.  So
-a window whose start is later than that is pulled back to it, with any
-partial-line pixel scroll dropped."
-  (with-current-buffer (window-buffer window)
-    (let ((last-start (rvb/window-last-start window)))
-      (when (or (> (window-start window) last-start)
-                (and (= (window-start window) last-start)
-                     (> (window-vscroll window t) 0)))
-        (set-window-start window last-start)
-        (set-window-vscroll window 0 t)))))
+(defun rvb/scroll-land-at-bottom (window limit)
+  "Move WINDOW directly to its bottom LIMIT and keep point on screen."
+  (when (< (point) limit) (goto-char limit))
+  (set-window-start window limit)
+  (set-window-vscroll window 0 t))
 
 (defun rvb/ultra-scroll-down-clamped (scroll delta)
-  "Call SCROLL with DELTA, then keep the window off the end of the buffer.
-
-Wrapped around `ultra-scroll-down', which scrolls toward the end.  At
-the very end it signals `end-of-buffer', and ultra-scroll answers that
-by putting `point-max' at the top of the window -- the empty window
-this is here to prevent -- so the signal is taken here instead."
-  (condition-case nil
-      (funcall scroll delta)
-    (end-of-buffer nil))
-  (rvb/clamp-window-to-end (selected-window)))
+  "Call SCROLL with DELTA, stopping at the end of the selected window's text."
+  (let* ((window (selected-window))
+         (limit (rvb/scroll-bottom-start window))
+         (start (window-start window))
+         (offset (window-vscroll window t)))
+    (cond
+     ((>= start limit)
+      (when (or (> start limit) (> offset 0))
+        (rvb/scroll-land-at-bottom window limit)))
+     ((and (pos-visible-in-window-p limit window t)
+           (>= (+ delta offset)
+               (cdr (window-text-pixel-size window start limit nil nil nil t))))
+      (rvb/scroll-land-at-bottom window limit))
+     (t
+      (condition-case nil
+          ;; A single move must fit in the viewport when the limit is offscreen.
+          (funcall scroll (min delta (window-body-height window t)))
+        ;; Prevent Ultra Scroll's default fallback from starting at point-max.
+        (end-of-buffer (rvb/scroll-land-at-bottom window limit)))))))
 
 (use-package ultra-scroll
   :vc (:url "https://github.com/jdtsmith/ultra-scroll"

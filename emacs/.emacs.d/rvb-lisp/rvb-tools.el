@@ -144,4 +144,19 @@ containing repositories as mutually exclusive.  Recurses through
         (dired-unmark 1)
       (dired-mark 1))))
 
+(use-package elfeed
+  :ensure t
+  :commands elfeed
+  :custom
+  ;; Keep Elfeed's persisted database alongside the rest of Emacs data,
+  ;; rather than relying on the unrelated ~/.elfeed path.
+  (elfeed-db-directory (locate-user-emacs-file "elfeed/"))
+  (elfeed-feeds
+   '(("https://www.securityweek.com/feed/"
+      :fetch-link replace :readable t security)
+     ("https://simonwillison.net/atom/entries/"
+      :fetch-link replace :readable t tech)))
+  (elfeed-search-filter "@6-months")
+  (elfeed-entry-point #'rvb/news))
+
 (provide 'rvb-tools)

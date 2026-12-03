@@ -32,6 +32,7 @@
 ;;; Code:
 
 (require 'autorevert)
+(require 'rvb-list-view)
 (require 'calendar)
 (require 'cl-lib)
 (require 'subr-x)
@@ -2221,63 +2222,32 @@ week."
 ;; what is done.  The order within a group is `rvb-feature--entry-
 ;; before-p''s, so the groups are simply where that order changes.
 ;;
-;; The look is deliberately plain -- a terminal's, not a dashboard's:
-;; square corners, no bold, no banner or totals, and dates and counts
-;; written short ("09-30", "3d late", "4d ago") rather than spelled out
-;; between separators.
-;;
-;; Cards are drawn with box characters, which is why this buffer is not
-;; Org: Org's font-lock hides link and emphasis markup, and a card whose
-;; text is narrower on screen than in the buffer has its right border
-;; out of line.  Everything is faced with `face' directly -- font-lock
-;; has no rules here and never runs, so nothing takes it away.
+;; The feature list uses the same typographic hierarchy as the news
+;; reader. Each entry is plain text with a title, metadata, and an
+;; optional excerpt. Visual Line mode wraps it to the window.
 
-(defcustom rvb-feature-card-width 72
-  "Widest a card in the feature list is drawn, in columns.
-A narrower window gets narrower cards."
-  :type 'integer
+(defcustom rvb-feature-list-excerpt-lines 2
+  "Lines of each feature's description shown in the list; 0 for none."
+  :type 'natnum
   :group 'rvb-feature)
-
-(defcustom rvb-feature-card-blurb-lines 3
-  "Lines of a feature's description shown on its card."
-  :type 'integer
-  :group 'rvb-feature)
-
-(defface rvb-feature-rail '((t :inherit shadow))
-  "Face for the timeline rail and a quiet card's border."
-  :group 'rvb-feature)
-
-(defface rvb-feature-card-title '((t :inherit default))
-  "Face for the title on a card."
-  :group 'rvb-feature)
-
-(defface rvb-feature-bucket '((t :inherit default))
-  "Face for the name of a group of cards on the timeline."
-  :group 'rvb-feature)
-
-(defconst rvb-feature--gutter 5
-  "Columns for the date beside the rail: \"09-30\".")
 
 (defun rvb-feature--short-date (date)
-  "Return DATE, a \"YYYY-MM-DD\" string, as \"MM-DD\".
-The group a date sits in names the month, and the year when it is not
-this one, so the gutter need not."
+  "Return DATE, a \"YYYY-MM-DD\" string, as \"MM-DD\"."
   (substring date 5))
 
 (defun rvb-feature--short-due (info)
-  "Return when INFO's work is wanted, briefly and faced, or nil.
-\"3d late\", \"due today\", \"due 9d\" -- the date itself is in
-the gutter beside the card.  The iteration follows when there is one."
+  "Return a short, styled description of INFO's deadline, or nil."
   (when-let* ((due (plist-get info :due))
               (days (rvb-feature--days-until due)))
-    (let ((iteration (plist-get info :iteration)))
-      (propertize (concat (cond ((< days 0) (format "%dd late" (- days)))
-                                ((= days 0) "due today")
-                                (t (format "due %dd" days)))
-                          (if iteration (concat "  " iteration) ""))
-                  'face (cond ((< days 0) 'rvb-feature-overdue)
-                              ((< days 2) 'rvb-feature-due-soon)
-                              (t 'rvb-feature-due))))))
+    (propertize (cond ((= days -1) "1 day overdue")
+                      ((< days 0) (format "%d days overdue" (- days)))
+                      ((= days 0) "due today")
+                      ((= days 1) "due tomorrow")
+                      (t (format "due in %d days" days)))
+                'face (cond ((< days 0) 'rvb-feature-overdue)
+                            ((< days 2) 'rvb-feature-due-soon)
+                            (t 'rvb-feature-due))
+                'help-echo (concat "Due " due))))
 
 (defun rvb-feature--short-ago (time)
   "Return how long ago TIME was, briefly: \"5h ago\", \"3d ago\"."
@@ -2322,34 +2292,11 @@ sentences and none for structure.  Nil when there is nothing written."
            (s (mapconcat #'string-trim prose " ")))
       (setq s (replace-regexp-in-string
                "\\[\\[\\(?:[^]]*\\]\\[\\)?\\([^]]*\\)\\]\\]" "\\1" s))
+      ;; =verbatim= and ~code~ as what they say, without the markers.
+      (setq s (replace-regexp-in-string
+               "\\([=~]\\)\\([^=~ \t][^=~]*?\\)\\1" "\\2" s))
       (setq s (string-trim (replace-regexp-in-string "[ \t]+" " " s)))
       (unless (string-empty-p s) s))))
-
-(defun rvb-feature--wrap (text width max-lines)
-  "Break TEXT into lines at most WIDTH wide, no more than MAX-LINES.
-Text that does not fit ends in an ellipsis."
-  (let ((words (split-string text " " t)) lines)
-    (while (and words (< (length lines) max-lines))
-      (let ((line (pop words)))
-        (when (> (string-width line) width)
-          (setq line (truncate-string-to-width line (1- width) nil nil "…")))
-        (while (and words (<= (+ (string-width line) 1 (string-width (car words)))
-                              width))
-          (setq line (concat line " " (pop words))))
-        (push line lines)))
-    (when (and words lines (not (string-suffix-p "…" (car lines))))
-      (let ((last (car lines)))
-        (setcar lines (concat (if (< (string-width last) width)
-                                  last
-                                (truncate-string-to-width last (1- width)))
-                              "…"))))
-    (nreverse lines)))
-
-(defun rvb-feature--fit (s width)
-  "Return S cut down to WIDTH columns, with an ellipsis if it was cut."
-  (if (> (string-width s) width)
-      (truncate-string-to-width s width nil nil "…")
-    s))
 
 (defun rvb-feature--date-in (days)
   "Return the date DAYS from today, as \"YYYY-MM-DD\"."
@@ -2393,157 +2340,65 @@ this one."
                 (encode-time 0 0 12 1 (string-to-number (substring due 5 7))
                              (string-to-number (substring due 0 4)))))))))))
 
-(defun rvb-feature--card-border-face (s)
-  "Return the face for summary S's card border: its urgency, at a glance."
-  (let* ((due (plist-get (plist-get s :info) :due))
-         (days (and due (rvb-feature--days-until due))))
-    (cond ((rvb-feature--entry-closed-p s) 'rvb-feature-rail)
-          ((and days (< days 0)) 'rvb-feature-overdue)
-          ((and days (< days 2)) 'rvb-feature-due-soon)
-          ((rvb-feature--agent-info (plist-get s :name)) 'rvb-feature-agent-running)
-          (t 'rvb-feature-rail))))
-
 (defun rvb-feature--card-meta (s)
-  "Return the line under summary S's title: when, where and how lately.
-Parts are set two spaces apart, like columns, rather than between dots."
+  "Return the issue, schedule and actionable status under S's title."
   (let* ((info (plist-get s :info))
-         (repos (plist-get s :repos))
-         (dirty (plist-get s :dirty))
-         (time (plist-get s :time))
-         (dim (lambda (text) (propertize text 'face 'rvb-feature-count))))
-    (string-join
-     (delq nil
-           (if (plist-get s :archived)
-               (list (rvb-feature--as-face
-                      (rvb-feature--state-string (plist-get info :state)))
-                     (funcall dim (concat "archived " (rvb-feature--short-ago time))))
-             (list (and (rvb-feature--entry-closed-p s)
-                        (rvb-feature--as-face
-                         (rvb-feature--state-string (plist-get info :state))))
-                   (unless (rvb-feature--entry-closed-p s)
-                     (rvb-feature--short-due info))
-                   (funcall dim (pcase repos
-                                  (0 "no repos")
-                                  (1 "1 repo")
-                                  (_ (format "%d repos" repos))))
-                   (and dirty (> dirty 0)
-                        (propertize (format "%d dirty" dirty) 'face 'rvb-feature-dirty))
-                   (funcall dim (if time (rvb-feature--short-ago time) "no commits")))))
-     "  ")))
-
-(defun rvb-feature--insert-rail-line (gutter mark &optional rest)
-  "Insert one line of the timeline: GUTTER, the rail as MARK, then REST."
-  (insert (propertize (string-pad (or gutter "") rvb-feature--gutter nil t)
-                      'face 'rvb-feature-count)
-          " "
-          (propertize mark 'face 'rvb-feature-rail)
-          (or rest "")
-          "\n"))
-
-(defun rvb-feature--insert-card (s width)
-  "Insert summary S as a card WIDTH columns wide, hung off the rail."
-  (let* ((name (plist-get s :name))
-         (info (plist-get s :info))
-         (closed (rvb-feature--entry-closed-p s))
-         (inner (- width 4))
-         (border (rvb-feature--card-border-face s))
-         (edge (lambda (text) (propertize text 'face border)))
-         (row (lambda (content &optional left)
-                (concat (funcall edge (or left "│ "))
-                        content
-                        (make-string (max 0 (- inner (string-width content))) ?\s)
-                        (funcall edge " │"))))
          (key (plist-get info :key))
          (ref (and key (replace-regexp-in-string "\\`[^/]+/" "" key)))
+         (dirty (plist-get s :dirty))
+         (time (plist-get s :time))
+         (closed (rvb-feature--entry-closed-p s)))
+    (string-join
+     (delq nil
+           (list (and ref (propertize ref 'help-echo (plist-get info :url)))
+                 (and closed (rvb-feature--as-face
+                              (rvb-feature--state-string (plist-get info :state))))
+                 (unless closed (rvb-feature--short-due info))
+                 (unless closed (plist-get info :iteration))
+                 (when (and (plist-get s :archived) time)
+                   (concat "archived " (rvb-feature--short-ago time)))
+                 (when (and dirty (> dirty 0))
+                   (propertize (if (= dirty 1) "1 dirty repo"
+                                 (format "%d dirty repos" dirty))
+                               'face 'rvb-feature-dirty))))
+     " · ")))
+
+(defun rvb-feature--insert-card (s)
+  "Insert summary S as an entry in the feature list."
+  (let* ((name (plist-get s :name))
+         (info (plist-get s :info))
          (title (or (rvb-feature-title name) (plist-get info :title) name))
-         (due (plist-get info :due))
-         (gutter (and due (not closed) (rvb-feature--short-date due)))
          (blurb (plist-get s :description))
          (agent (rvb-feature--agent-info name))
          (start (point)))
-    (rvb-feature--insert-rail-line
-     nil "│" (concat "  " (funcall edge (concat "┌" (make-string (- width 2) ?─) "┐"))))
-    ;; The title line, hung off the rail at the card's date.
-    (let* ((ref-text (if ref (concat "  " ref) ""))
-           (title-text (rvb-feature--fit title (- inner (string-width ref-text))))
-           (content (concat (propertize title-text 'face 'rvb-feature-card-title
-                                        'rvb-feature-title-line t)
-                            (make-string (max 0 (- inner (string-width title-text)
-                                                   (string-width ref-text)))
-                                         ?\s)
-                            (propertize ref-text 'face 'rvb-feature-count
-                                        'help-echo (plist-get info :url)))))
-      ;; Plugged into the rail: ├──┤.
-      (rvb-feature--insert-rail-line
-       gutter "├"
-       (concat (propertize "──" 'face 'rvb-feature-rail) (funcall row content "┤ "))))
-    (rvb-feature--insert-rail-line
-     nil "│" (concat "  " (funcall row (rvb-feature--fit (rvb-feature--card-meta s) inner))))
-    (when blurb
-      (dolist (line (rvb-feature--wrap blurb inner rvb-feature-card-blurb-lines))
-        (rvb-feature--insert-rail-line nil "│" (concat "  " (funcall row line)))))
-    (when agent
-      (let* ((doing (or (process-get (cdr agent) 'rvb-feature-agent-doing)
-                        "implementing this feature"))
-             (link "[output]")
-             (text (rvb-feature--fit (format "%s: %s" (car agent) doing)
-                                     (- inner (string-width link) 2))))
-        (rvb-feature--insert-rail-line
-         nil "│"
-         (concat "  " (funcall row (concat (propertize text 'face 'rvb-feature-agent-running)
-                                           "  "
-                                           (propertize link 'rvb-feature-agent-link t)))))))
-    (rvb-feature--insert-rail-line
-     nil "│" (concat "  " (funcall edge (concat "└" (make-string (- width 2) ?─) "┘"))))
-    ;; The output link is a button, which is an overlay, made once the
-    ;; text it sits on is in the buffer.
-    (save-excursion
-      (goto-char start)
-      (when-let* ((match (text-property-search-forward 'rvb-feature-agent-link t t)))
-        (rvb-feature--make-link (prop-match-beginning match) (prop-match-end match)
-                                (lambda () (rvb-feature-show-agent name))
-                                "Open the agent's output for this feature")))
-    (when closed
+    (rvb-list-view-insert-entry
+     name title (lambda () (rvb-feature-status name)) (rvb-feature--card-meta s)
+     (lambda ()
+       (when agent
+         (let ((doing (or (process-get (cdr agent) 'rvb-feature-agent-doing)
+                          "implementing this feature")))
+           (insert (propertize (format "%s: %s · " (car agent) doing)
+                               'face 'rvb-feature-agent-running))
+           (rvb-feature--insert-link "Output"
+                                     (lambda () (rvb-feature-show-agent name))
+                                     "Open the agent's output for this feature")
+           (insert "\n"))))
+     "Open this feature"
+     blurb)
+    (when (rvb-feature--entry-closed-p s)
       (let ((dim (make-overlay start (point))))
         (overlay-put dim 'face 'rvb-feature-closed)
-        (overlay-put dim 'rvb-feature-layout t)))
-    (add-text-properties start (point) (list 'rvb-feature-entry name))))
-
-(defun rvb-feature--insert-bucket (label count width &optional first)
-  "Insert the heading of a group of COUNT cards called LABEL.
-FIRST is the top of the timeline, where the rail starts rather than
-running on from above."
-  (let* ((text (format " %s (%d) " label count))
-         (rule (max 2 (- (+ width 1) (string-width text)))))
-    (unless first
-      (rvb-feature--insert-rail-line nil "│"))
-    (rvb-feature--insert-rail-line
-     nil "├"
-     (concat (propertize "─" 'face 'rvb-feature-rail)
-             (propertize text 'face (if (string-prefix-p "OVERDUE" label)
-                                        '(rvb-feature-overdue rvb-feature-bucket)
-                                      'rvb-feature-bucket))
-             (propertize (make-string rule ?─) 'face 'rvb-feature-rail)))))
-
-(defun rvb-feature--card-width ()
-  "Return how wide cards are drawn, for the window showing the list."
-  (let ((window (get-buffer-window (current-buffer) t)))
-    (max 30 (min rvb-feature-card-width
-                 (- (if window (window-body-width window) 80)
-                    rvb-feature--gutter 5)))))
+        (overlay-put dim 'rvb-feature-layout t)))))
 
 (defvar-local rvb-feature--list-show-closed nil
   "Whether the feature list shows closed features.
 See `rvb-feature--entry-closed-p' for what closed means.")
 
-(defvar-local rvb-feature--list-width nil
-  "The card width the list was last drawn at.")
-
 ;; Made buffer-local further down, with the rest of the list's state.
 (defvar rvb-feature--list-state)
 
 (defun rvb-feature--render-list (summaries)
-  "Draw SUMMARIES as cards on a timeline, grouped by when they are due.
+  "Draw SUMMARIES as a list grouped by when they are due.
 
 Each summary is given its `rvb-feature--feature-info' as :info first,
 since the card, its group and the order are all read from it.  The
@@ -2556,7 +2411,6 @@ says otherwise, and are then drawn dimmed, last, under Done."
   (let* ((inhibit-read-only t)
          (entry (rvb-feature--entry-name))
          (redraw (rvb-feature--list-redraw))
-         (width (rvb-feature--card-width))
          (sorted (sort (mapcar
                         (lambda (s)
                           (append (list :info
@@ -2576,7 +2430,6 @@ says otherwise, and are then drawn dimmed, last, under Done."
          (shown (if rvb-feature--list-show-closed
                     sorted
                   (cl-remove-if #'rvb-feature--entry-closed-p sorted))))
-    (setq rvb-feature--list-width width)
     ;; The buttons and the dimming are overlays, and outlive the text
     ;; under them.
     (remove-overlays (point-min) (point-max) 'rvb-feature-button t)
@@ -2590,18 +2443,15 @@ Press \\[rvb-feature-dispatch] to start one, or \
 \\[rvb-feature-create-from-assigned-issues] for one per issue assigned to you.")))
       ;; Consecutive summaries in the same group share its heading; the
       ;; order already keeps each group together.
-      (let ((first t))
-       (while shown
+      (while shown
         (let* ((bucket (rvb-feature--bucket (car shown)))
                (group (cl-loop for s in shown
                                while (equal (rvb-feature--bucket s) bucket)
                                collect s)))
-          (rvb-feature--insert-bucket (cdr bucket) (length group) width first)
-          (setq first nil)
+          (rvb-list-view-insert-heading (format "%s (%d)" (cdr bucket) (length group)))
           (dolist (s group)
-            (rvb-feature--insert-rail-line nil "│")
-            (rvb-feature--insert-card s width))
-          (setq shown (nthcdr (length group) shown)))))
+            (rvb-feature--insert-card s))
+          (setq shown (nthcdr (length group) shown))))
       (when (> closed 0)
         (insert "\n"
                 (rvb-feature--as-face
@@ -2613,42 +2463,7 @@ Press \\[rvb-feature-dispatch] to start one, or \
                                     closed)))))
                 "\n")))
     (set-buffer-modified-p nil)
-    (goto-char (point-min))
-    ;; Back to the card point was on, or the first one.
-    (let ((match (save-excursion
-                   (cl-loop for m = (text-property-search-forward
-                                     'rvb-feature-title-line t t)
-                            while m
-                            when (or (null entry)
-                                     (equal (get-text-property (prop-match-beginning m)
-                                                               'rvb-feature-entry)
-                                            entry))
-                            return m))))
-      (when match (goto-char (prop-match-beginning match))))))
-
-(defun rvb-feature-list-next (&optional n)
-  "Move to the next card, or the Nth."
-  (interactive "p")
-  (dotimes (_ (abs (or n 1)))
-    (let ((match (if (< (or n 1) 0)
-                     (progn (beginning-of-line)
-                            (text-property-search-backward 'rvb-feature-title-line t t))
-                   (end-of-line)
-                   (text-property-search-forward 'rvb-feature-title-line t t))))
-      (if match
-          (goto-char (prop-match-beginning match))
-        (user-error "No more features")))))
-
-(defun rvb-feature-list-previous (&optional n)
-  "Move to the previous card, or the Nth."
-  (interactive "p")
-  (rvb-feature-list-next (- (or n 1))))
-
-(defun rvb-feature--list-resized (&rest _)
-  "Redraw the list when its window's width changes how wide cards are."
-  (when (and rvb-feature--list-state
-             (not (equal rvb-feature--list-width (rvb-feature--card-width))))
-    (rvb-feature--render-list rvb-feature--list-state)))
+    (rvb-list-view-goto-entry entry)))
 
 (defvar-local rvb-feature--list-generation 0)
 
@@ -2710,9 +2525,8 @@ too, rather than waiting for `rvb/github-cache-ttl'."
 
 (defun rvb-feature--entry-name ()
   "Return the feature name of the entry at point."
-  (or (get-char-property (point) 'rvb-feature-entry)
-      (and (> (point) (point-min))
-           (get-char-property (1- (point)) 'rvb-feature-entry))))
+  (when (derived-mode-p 'rvb-feature-list-mode)
+    (rvb-list-view-entry-at-point)))
 
 (defun rvb-feature-list-delete ()
   "Delete the feature at point.
@@ -2725,7 +2539,7 @@ the dispatch menu's own entry prompts for which one."
     (user-error "Point is not on a feature")))
 
 (defvar-keymap rvb-feature-list-mode-map
-  :parent special-mode-map
+  :parent rvb-list-view-mode-map
   :doc "Keymap for `rvb-feature-list-mode'.
 
 `RET' acts on the feature at point, `g' refreshes, `+' adds a feature
@@ -2738,39 +2552,35 @@ type itself instead.
 `g' also asks GitHub again about every issue, the way `g' in a status
 buffer does about its pull requests.  `revert-buffer' refreshes too,
 without that."
-  "RET"     #'rvb-feature-list-visit
   "g"       #'rvb-feature-list-refresh
-  "n"       #'rvb-feature-list-next
-  "p"       #'rvb-feature-list-previous
   "+"       #'rvb-feature-create-from-assigned-issues
   "X"       #'rvb-feature-archive-closed
   "c"       #'rvb-feature-list-toggle-closed
   "q"       #'quit-window
   "C-c C-f" #'rvb-feature-dispatch)
 
-(define-derived-mode rvb-feature-list-mode special-mode "Features"
-  "Major mode showing every feature as a card on a timeline.
+(define-derived-mode rvb-feature-list-mode rvb-list-view-mode "Features"
+  "Major mode showing features grouped by when they are due.
 
 Auto Revert keeps it current: this buffer visits no file, so
 `buffer-stale-function' answers for it, and a commit in any member
 worktree redraws the list within `auto-revert-interval'.
 
-\\<rvb-feature-list-mode-map>\\[rvb-feature-list-visit] opens the \
+\\<rvb-feature-list-mode-map>\\[rvb-list-view-open] opens the \
 feature at point, \\[rvb-feature-dispatch] is the
 command menu, and \\[revert-buffer] redraws."
   :interactive nil
   ;; Its faces inherit Magit's; see the note at the top of the file.
   (require 'magit)
   (setq buffer-read-only t)
+  (setq-local rvb-list-view-style 'cards
+              rvb-list-view-excerpt-lines rvb-feature-list-excerpt-lines
+              rvb-list-view-redraw-function (rvb-feature--list-redraw))
   (setq-local revert-buffer-function
               (lambda (&rest _) (rvb-feature-list-refresh)))
   (setq-local buffer-stale-function #'rvb-feature--list-stale-p)
   (add-hook 'window-selection-change-functions #'rvb-feature--refresh-on-revisit nil t)
   (add-hook 'window-buffer-change-functions #'rvb-feature--refresh-on-revisit nil t)
-  (add-hook 'window-size-change-functions #'rvb-feature--list-resized nil t)
-  ;; Cards are drawn to a width; wrapping would break every border.
-  (setq truncate-lines t)
-  (buffer-disable-undo)
   (auto-revert-mode 1))
 
 ;;;###autoload
@@ -2794,7 +2604,29 @@ display one."
 See `rvb-feature--entry-before-p' for the order in full.
 `RET' opens the status buffer for the feature at point."
   (interactive)
-  (pop-to-buffer (rvb-feature-list-buffer)))
+  ;; Not `pop-to-buffer': the list lives in the Features tab (see
+  ;; `rvb/tab-bar-home-tabs'), and a window split for it here would be
+  ;; left behind holding something else.
+  (switch-to-buffer (rvb-feature-list-buffer)))
+
+(add-to-list 'rvb/tab-bar-home-tabs '("*features*" "Features" 3))
+
+(defun rvb-feature-startup-tab ()
+  "Set up the Features tab with one dashboard window."
+  (rvb/tab-bar-prepare-tab "Features" 3
+                           (lambda () (switch-to-buffer (rvb-feature-list-buffer)))))
+
+(add-hook 'emacs-startup-hook #'rvb-feature-startup-tab 10)
+
+(defun rvb-feature--find-directory (dir)
+  "Show the feature list when DIR is `rvb-feature-directory'.
+For `find-directory-functions', so visiting the directory with
+`find-file' opens the list rather than Dired.  `dired' itself still
+shows the plain directory."
+  (when (file-equal-p dir rvb-feature-directory)
+    (rvb-feature-list-buffer)))
+
+(add-hook 'find-directory-functions #'rvb-feature--find-directory)
 
 
 ;;; Status buffer
@@ -3485,6 +3317,7 @@ worktree redraws it.  Never while you have unsaved edits -- a redraw
 rereads the Org file."
   :interactive nil
   (require 'magit)
+  (setq-local rvb/org-document-title-face 'rvb/ui-document-title)
   (setq-local revert-buffer-function (lambda (&rest _) (rvb-feature-refresh)))
   (setq-local buffer-stale-function #'rvb-feature--status-stale-p)
   (add-hook 'window-selection-change-functions #'rvb-feature--refresh-on-revisit nil t)

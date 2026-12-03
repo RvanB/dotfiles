@@ -49,11 +49,56 @@
        nil 'file))))
 
 (add-hook 'org-mode-hook (lambda () (add-hook 'before-save-hook 'rvb/cleanup-old-done-items nil t)))
-;; (add-hook 'org-mode-hook 'olivetti-mode)
-(add-hook 'org-mode-hook 'visual-line-mode)
-;; (add-hook 'org-mode-hook 'org-indent-mode)
-;; (add-hook 'org-mode-hook 'mixed-pitch-mode)
-;; (add-hook 'org-mode-hook 'olivetti-mode)
+
+(use-package mixed-pitch
+  :ensure t
+  :commands mixed-pitch-mode
+  :custom (mixed-pitch-variable-pitch-cursor nil))
+
+(defvar-local rvb/org-document-title-face 'rvb/ui-reader-title
+  "Face for the document title in this Org buffer.")
+
+(defun rvb/org-reading-layout ()
+  "Use the shared reading style for Org prose, titles, and headings."
+  (mixed-pitch-mode 1)
+  (rvb/ui-reading-layout)
+  (face-remap-add-relative 'org-document-title
+                           `(:inherit ,rvb/org-document-title-face :underline nil))
+  (face-remap-add-relative 'org-level-1
+                           '(:inherit rvb/variable-pitch-sans
+                             :height 1.05 :underline nil))
+  (dolist (heading '(org-level-2 org-level-3 org-level-4 org-level-5
+                                org-level-6 org-level-7 org-level-8))
+    (face-remap-add-relative heading
+                             '(:inherit rvb/variable-pitch-sans
+                               :height 0.9 :underline nil))))
+
+(add-hook 'org-mode-hook #'rvb/org-reading-layout)
+
+(defun rvb/org-match-reading-label (limit)
+  "Find a document metadata label before LIMIT, outside of code blocks."
+  (let ((case-fold-search t))
+    (catch 'label
+      (while (re-search-forward
+              "^[ \t]*#\\+\\(?:title\\|subtitle\\|author\\|date\\|issue\\|due\\|agent\\):[ \t]*"
+              limit t)
+        (when (save-match-data
+                (save-excursion
+                  (goto-char (match-beginning 0))
+                  (eq (org-element-type (org-element-at-point)) 'keyword)))
+          (throw 'label t))))))
+
+(defun rvb/org-hide-reading-labels ()
+  "Hide metadata labels while leaving their values and source text intact."
+  (add-to-invisibility-spec 'rvb/org-reading-label)
+  (setq-local font-lock-extra-managed-props
+              (cl-adjoin 'invisible font-lock-extra-managed-props))
+  (font-lock-add-keywords
+   nil '((rvb/org-match-reading-label
+          (0 '(face nil invisible rvb/org-reading-label)))) 'append))
+
+;; Apply the full label treatment after Org Modern hides the #+ prefix.
+(add-hook 'org-mode-hook #'rvb/org-hide-reading-labels 90)
 
 ;; Keep Org's display entirely ASCII: no modern bullets, pretty entities, or
 ;; Unicode folding marker.
@@ -127,6 +172,36 @@ specifications to no ellipsis explicitly."
         org-modern-block-fringe t
         org-modern-table-vertical 0.5
         org-modern-table-horizontal 0.5))
+
+;;; Hyphenation
+
+(defcustom rvb/org-hyphenate nil
+  "Whether Org buffers use dictionary hyphenation by default.
+See `rvb/hyphenate-mode'; it lays out only graphical windows.  Off by
+default: it re-lays out the whole buffer after each edit.  Turning the
+mode on by hand in one buffer still skips code, tables and the like."
+  :type 'boolean
+  :group 'org)
+
+(declare-function org-element-type "org-element" (node &optional anonymous))
+(declare-function org-element-at-point "org-element" (&optional pom cached-only))
+
+(defun rvb/org-skip-layout-p (_line)
+  "Leave literal Org lines -- code, tables, headings, keywords -- as they are.
+For `rvb/text-layout-skip-predicate', which the hyphenator calls with
+point at the start of the line: what kind of line it is, Org knows."
+  (memq (org-element-type (org-element-at-point))
+        '(headline inlinetask src-block example-block export-block
+          comment-block fixed-width table table-row keyword
+          planning drawer property-drawer node-property clock)))
+
+(defun rvb/org-hyphenate ()
+  "Teach hyphenation about Org, and turn it on if `rvb/org-hyphenate' says to."
+  (setq-local rvb/text-layout-skip-predicate #'rvb/org-skip-layout-p)
+  (when rvb/org-hyphenate
+    (rvb/hyphenate-mode 1)))
+
+(add-hook 'org-mode-hook #'rvb/org-hyphenate)
 
 
 (provide 'rvb-org)

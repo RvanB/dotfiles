@@ -197,6 +197,62 @@ For `tab-bar-tabs-function'."
 (setq tab-bar-tab-name-function #'rvb/tab-bar-tab-name-workspace
       tab-bar-tabs-function #'rvb/tab-bar-tabs-renumbered)
 
+(defun rvb/tab-bar-select-or-create (name position)
+  "Select the tab named NAME, first making it at POSITION if there is none."
+  (let ((tabs (tab-bar-tabs)))
+    (if (seq-some (lambda (tab) (equal (alist-get 'name tab) name)) tabs)
+        (tab-bar-select-tab-by-name name)
+      (let ((tab-bar-new-tab-choice 'window))
+        (tab-bar-new-tab-to (min position (1+ (length tabs)))))
+      (tab-rename name))))
+
+(defun rvb/tab-bar-prepare-tab (name position show)
+  "Put SHOW's buffer in a single-window tab named NAME at POSITION.
+SHOW displays the buffer in the selected window. Leave Workspace 1 selected."
+  (unwind-protect
+      (progn
+        (rvb/tab-bar-select-or-create name position)
+        (funcall show)
+        (let ((ignore-window-parameters t))
+          (delete-other-windows)))
+    (tab-bar-select-tab-by-name "Workspace 1")))
+
+;;;; Buffers with a tab of their own
+;;
+;; The way a buffer dedicated to a frame brings that frame up: showing
+;; one of these from any other tab -- `find-file', `switch-to-buffer',
+;; the command that opens it -- puts the window back as it was and
+;; switches to the buffer's own tab instead.
+
+(defvar rvb/tab-bar-home-tabs nil
+  "Buffers that live in a tab of their own: (BUFFER-NAME TAB-NAME POSITION).
+POSITION is where the tab is made if it has been closed.")
+
+(defvar rvb/tab-bar--sending-home nil)
+
+(defun rvb/tab-bar--send-home (frame)
+  "Move a home-tab buffer just shown in FRAME to its own tab.
+For `window-buffer-change-functions'."
+  (when (and (not rvb/tab-bar--sending-home)
+             (bound-and-true-p tab-bar-mode))
+    (let ((current (alist-get 'name (assq 'current-tab
+                                          (funcall tab-bar-tabs-function frame)))))
+      (catch 'done
+        (dolist (window (window-list frame 'nomini))
+          (let* ((buffer (window-buffer window))
+                 (home (assoc (buffer-name buffer) rvb/tab-bar-home-tabs)))
+            (when (and home
+                       (not (eq buffer (window-old-buffer window)))
+                       (not (equal current (nth 1 home))))
+              (let ((rvb/tab-bar--sending-home t))
+                (switch-to-prev-buffer window)
+                (with-selected-frame frame
+                  (rvb/tab-bar-select-or-create (nth 1 home) (nth 2 home))
+                  (switch-to-buffer buffer nil t)))
+              (throw 'done nil))))))))
+
+(add-hook 'window-buffer-change-functions #'rvb/tab-bar--send-home)
+
 ;; A space either side of each tab's label -- its name and close cross --
 ;; so the first tab's name does not start hard against the edge of the
 ;; frame, which has no border to hold it off.  Added before the face is,
